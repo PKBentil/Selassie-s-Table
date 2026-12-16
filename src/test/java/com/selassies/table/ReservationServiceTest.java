@@ -8,9 +8,12 @@ import com.selassies.table.exception.TableAlreadyBookedException;
 import com.selassies.table.model.ReservationEvent.Type;
 import com.selassies.table.model.ReservationStatus;
 import com.selassies.table.repository.DiningTableRepository;
+import com.selassies.table.repository.IdempotencyRepository;
 import com.selassies.table.repository.ReservationEventRepository;
 import com.selassies.table.repository.ReservationRepository;
+import com.selassies.table.service.IdempotencyStore;
 import com.selassies.table.service.ReservationService;
+import com.selassies.table.service.ReserveResult;
 import com.selassies.table.service.SlotAvailability;
 import org.junit.jupiter.api.Test;
 
@@ -22,12 +25,14 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 // Service rules that need control over time or threads, without starting Spring.
 class ReservationServiceTest {
@@ -38,7 +43,8 @@ class ReservationServiceTest {
     private final ReservationRepository reservations = new ReservationRepository(clock);
     private final ReservationService service = new ReservationService(reservations,
             new ReservationEventRepository(), new DiningTableRepository(),
-            new SlotAvailability(reservations, Duration.ofHours(2)), clock);
+            new SlotAvailability(reservations, Duration.ofHours(2)),
+            new IdempotencyStore(new IdempotencyRepository(), Duration.ofHours(24), clock), clock);
 
     @Test
     void anUpdateKeepsTheStatusAndCreationTime() {
@@ -87,15 +93,14 @@ class ReservationServiceTest {
         int diners = 4;
         try (ExecutorService pool = Executors.newFixedThreadPool(diners)) {
             for (int day = 0; day < 1_000; day++) {
-                ReserveTableRequest request = new ReserveTableRequest(LocalDate.of(2027, 1, 1).plusDays(day),
-                        LocalTime.of(19, 30), 2, "Yaa Boateng", "0209988776");
+                ReserveTableRequest request = reserveRequest(LocalDate.of(2027, 1, 1).plusDays(day));
                 CyclicBarrier start = new CyclicBarrier(diners);
                 List<Future<Boolean>> attempts = new ArrayList<>();
                 for (int i = 0; i < diners; i++) {
                     attempts.add(pool.submit(() -> {
                         start.await();
                         try {
-                            service.reserve(3L, request);
+                            service.reserve(3L, UUID.randomUUID().toString(), request);
                             return true;
                         } catch (TableAlreadyBookedException taken) {
                             return false;
@@ -112,6 +117,61 @@ class ReservationServiceTest {
                 assertThat(service.list(request.date())).hasSize(1);
             }
         }
+    }
+
+    @Test
+    void copiesOfOneRequestArrivingTogetherCreateOneReservation() throws Exception {
+        int copies = 4;
+        try (ExecutorService pool = Executors.newFixedThreadPool(copies)) {
+            for (int day = 0; day < 1_000; day++) {
+                ReserveTableRequest request = reserveRequest(LocalDate.of(2027, 1, 1).plusDays(day));
+                String key = UUID.randomUUID().toString();
+                CyclicBarrier start = new CyclicBarrier(copies);
+                List<Future<ReserveResult>> attempts = new ArrayList<>();
+                for (int i = 0; i < copies; i++) {
+                    attempts.add(pool.submit(() -> {
+                        start.await();
+                        return service.reserve(3L, key, request);
+                    }));
+                }
+                List<ReserveResult> results = new ArrayList<>();
+                for (Future<ReserveResult> attempt : attempts) {
+                    results.add(attempt.get());
+                }
+                assertThat(results).filteredOn(r -> !r.replayed()).hasSize(1);
+                assertThat(results).extracting(ReserveResult::reservation).containsOnly(results.getFirst().reservation());
+                assertThat(service.list(request.date())).hasSize(1);
+            }
+        }
+    }
+
+    @Test
+    void aKeyIsRememberedForTwentyFourHours() {
+        String key = UUID.randomUUID().toString();
+        ReserveTableRequest request = reserveRequest(LocalDate.of(2026, 12, 24));
+        service.reserve(3L, key, request);
+
+        clock.advance(Duration.ofHours(24).minusNanos(1));
+        assertThat(service.reserve(3L, key, request).replayed()).isTrue();
+
+        // Once forgotten it counts as a new request, and the slot check still prevents a duplicate.
+        clock.advance(Duration.ofNanos(1));
+        assertThatThrownBy(() -> service.reserve(3L, key, request)).isInstanceOf(TableAlreadyBookedException.class);
+        assertThat(service.list(request.date())).hasSize(1);
+    }
+
+    @Test
+    void aRetryStillGetsItsAnswerAfterTheBookedTimeHasPassed() {
+        String key = UUID.randomUUID().toString();
+        ReserveTableRequest request = reserveRequest(LocalDate.of(2026, 12, 1));
+        service.reserve(3L, key, request);
+
+        clock.advance(Duration.ofHours(12));
+        assertThat(service.reserve(3L, key, request).replayed()).isTrue();
+    }
+
+    private static ReserveTableRequest reserveRequest(LocalDate date) {
+        return new ReserveTableRequest(date, LocalTime.of(19, 30), 2, "Yaa Boateng", "0209988776");
     }
 
     private static ReservationRequest request(int partySize) {

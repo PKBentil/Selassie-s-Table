@@ -7,6 +7,7 @@ import org.springframework.stereotype.Repository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
@@ -19,8 +20,9 @@ public class ReservationEventRepository {
     private final AtomicLong sequence = new AtomicLong();
 
     public ReservationEvent append(ReservationEvent.Type type, ReservationEvent.Source source,
-                                   Instant occurredAt, Reservation snapshot) {
-        ReservationEvent event = new ReservationEvent(sequence.incrementAndGet(), type, source, occurredAt, snapshot);
+                                   Instant occurredAt, UUID idempotencyKey, Reservation snapshot) {
+        ReservationEvent event = new ReservationEvent(sequence.incrementAndGet(), type, source, occurredAt,
+                idempotencyKey, snapshot);
         store.computeIfAbsent(snapshot.getId(), id -> new CopyOnWriteArrayList<>()).add(event);
         return event;
     }

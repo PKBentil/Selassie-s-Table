@@ -1,7 +1,9 @@
 package com.selassies.table.web;
 
 import com.selassies.table.exception.ErrorCode;
+import com.selassies.table.exception.IdempotencyKeyReusedException;
 import com.selassies.table.exception.InvalidFieldException;
+import com.selassies.table.exception.InvalidIdempotencyKeyException;
 import com.selassies.table.exception.NotFoundException;
 import com.selassies.table.exception.PartyTooLargeException;
 import com.selassies.table.exception.TableAlreadyBookedException;
@@ -42,6 +44,18 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(PartyTooLargeException.class)
     public ResponseEntity<ApiError> partyTooLarge(PartyTooLargeException ex) {
         return ApiError.response(HttpStatus.UNPROCESSABLE_CONTENT, ErrorCode.PARTY_TOO_LARGE, ex.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(InvalidIdempotencyKeyException.class)
+    public ResponseEntity<ApiError> invalidKey(InvalidIdempotencyKeyException ex) {
+        return ApiError.response(HttpStatus.BAD_REQUEST, ErrorCode.IDEMPOTENCY_KEY_REQUIRED, ex.getMessage(),
+                Map.of("Idempotency-Key", "must be a UUID"));
+    }
+
+    @ExceptionHandler(IdempotencyKeyReusedException.class)
+    public ResponseEntity<ApiError> keyReused(IdempotencyKeyReusedException ex) {
+        return ApiError.response(HttpStatus.UNPROCESSABLE_CONTENT, ErrorCode.IDEMPOTENCY_KEY_REUSED,
+                ex.getMessage(), Map.of());
     }
 
     private static ResponseEntity<ApiError> invalid(Map<String, String> fields) {

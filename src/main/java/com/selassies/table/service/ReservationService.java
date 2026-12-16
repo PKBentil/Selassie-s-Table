@@ -24,6 +24,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class ReservationService {
@@ -32,6 +34,7 @@ public class ReservationService {
     private final ReservationEventRepository events;
     private final DiningTableRepository tables;
     private final SlotAvailability slots;
+    private final IdempotencyStore idempotency;
     private final Clock clock;
 
     // Every write takes this lock, so checking, saving and recording the event happen as one step.
@@ -39,11 +42,13 @@ public class ReservationService {
     private final Object writeLock = new Object();
 
     public ReservationService(ReservationRepository reservations, ReservationEventRepository events,
-                              DiningTableRepository tables, SlotAvailability slots, Clock clock) {
+                              DiningTableRepository tables, SlotAvailability slots,
+                              IdempotencyStore idempotency, Clock clock) {
         this.reservations = reservations;
         this.events = events;
         this.tables = tables;
         this.slots = slots;
+        this.idempotency = idempotency;
         this.clock = clock;
     }
 
@@ -63,8 +68,19 @@ public class ReservationService {
     }
 
     // Reserve-a-table: refuses a time in the past, a party the table cannot seat, and a taken slot.
-    public ReservationDetailsResponse reserve(Long tableId, ReserveTableRequest request) {
+    // A repeat of a request that already succeeded gets the original answer and creates nothing.
+    public ReserveResult reserve(Long tableId, String idempotencyKey, ReserveTableRequest request) {
+        UUID key = IdempotencyStore.parseKey(idempotencyKey);
+        String fingerprint = RequestFingerprint.of("reserve", tableId, request.date(), request.time(),
+                request.partySize(), request.guestName().strip(), request.phone());
+
         synchronized (writeLock) {
+            // First, so that a retry is never refused because of the booking it made itself.
+            Optional<Reservation> earlier = idempotency.findEarlier(key, fingerprint);
+            if (earlier.isPresent()) {
+                return new ReserveResult(toDetails(earlier.get()), true);
+            }
+
             DiningTable table = tables.findById(tableId).orElseThrow(() -> NotFoundException.table(tableId));
             requireFuture(request.date(), request.time());
             if (request.partySize() > table.getSeats()) {
@@ -75,8 +91,9 @@ public class ReservationService {
             Instant now = clock.instant();
             Reservation saved = reservations.save(Reservation.confirmed(tableId, request.date(),
                     request.time(), request.partySize(), request.guestName(), request.phone(), now));
-            events.append(Type.CREATED, Source.RESERVE_API, now, saved);
-            return toDetails(saved);
+            events.append(Type.CREATED, Source.RESERVE_API, now, key, saved);
+            idempotency.remember(key, fingerprint, saved);
+            return new ReserveResult(toDetails(saved), false);
         }
     }
 
@@ -88,7 +105,7 @@ public class ReservationService {
             Instant now = clock.instant();
             Reservation saved = reservations.save(Reservation.confirmed(request.tableId(), request.date(),
                     request.time(), request.partySize(), request.guestName(), request.phone(), now));
-            events.append(Type.CREATED, Source.LEGACY_API, now, saved);
+            events.append(Type.CREATED, Source.LEGACY_API, now, null, saved);
             return toResponse(saved);
         }
     }
@@ -100,7 +117,7 @@ public class ReservationService {
             Instant now = clock.instant();
             Reservation saved = reservations.save(existing.withDetails(request.tableId(), request.date(),
                     request.time(), request.partySize(), request.guestName(), request.phone(), now));
-            events.append(Type.UPDATED, Source.LEGACY_API, now, saved);
+            events.append(Type.UPDATED, Source.LEGACY_API, now, null, saved);
             return toResponse(saved);
         }
     }
@@ -110,7 +127,7 @@ public class ReservationService {
         synchronized (writeLock) {
             Instant now = clock.instant();
             Reservation saved = reservations.save(findLive(id).cancelled(now));
-            events.append(Type.CANCELLED, Source.LEGACY_API, now, saved);
+            events.append(Type.CANCELLED, Source.LEGACY_API, now, null, saved);
         }
     }
 
@@ -146,6 +163,7 @@ public class ReservationService {
     }
 
     static ReservationEventResponse toResponse(ReservationEvent e) {
-        return new ReservationEventResponse(e.id(), e.type(), e.source(), e.occurredAt(), toDetails(e.snapshot()));
+        return new ReservationEventResponse(e.id(), e.type(), e.source(), e.occurredAt(),
+                e.idempotencyKey(), toDetails(e.snapshot()));
     }
 }

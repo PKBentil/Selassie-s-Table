@@ -17,6 +17,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.endsWith;
@@ -24,7 +25,7 @@ import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-// The reserve-a-table route over HTTP. The time is fixed at noon on 10 December 2026.
+// The reserve-a-table route over HTTP, with a new key for every request. The time is fixed at noon on 10 December 2026.
 @SpringBootTest
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
@@ -195,6 +196,7 @@ class ReserveTableApiTest {
 
     private ResultActions send(String tableId, String body) throws Exception {
         return mockMvc.perform(post("/api/tables/" + tableId + "/reservations")
+                .header("Idempotency-Key", UUID.randomUUID())
                 .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 

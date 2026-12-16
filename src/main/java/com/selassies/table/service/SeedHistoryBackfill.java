@@ -22,6 +22,6 @@ public class SeedHistoryBackfill {
     @PostConstruct
     void backfill() {
         reservations.findAll().forEach(r -> events.append(ReservationEvent.Type.CREATED,
-                ReservationEvent.Source.SEED, r.getCreatedAt(), r));
+                ReservationEvent.Source.SEED, r.getCreatedAt(), null, r));
     }
 }
