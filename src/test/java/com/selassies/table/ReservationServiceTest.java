@@ -2,13 +2,16 @@ package com.selassies.table;
 
 import com.selassies.table.dto.ReservationEventResponse;
 import com.selassies.table.dto.ReservationRequest;
+import com.selassies.table.dto.ReserveTableRequest;
 import com.selassies.table.exception.NotFoundException;
+import com.selassies.table.exception.TableAlreadyBookedException;
 import com.selassies.table.model.ReservationEvent.Type;
 import com.selassies.table.model.ReservationStatus;
 import com.selassies.table.repository.DiningTableRepository;
 import com.selassies.table.repository.ReservationEventRepository;
 import com.selassies.table.repository.ReservationRepository;
 import com.selassies.table.service.ReservationService;
+import com.selassies.table.service.SlotAvailability;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -17,6 +20,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
@@ -31,8 +35,10 @@ class ReservationServiceTest {
     private static final Instant START = Instant.parse("2026-12-01T10:00:00Z");
 
     private final TestClock clock = new TestClock(START);
-    private final ReservationService service = new ReservationService(new ReservationRepository(clock),
-            new ReservationEventRepository(), new DiningTableRepository(), clock);
+    private final ReservationRepository reservations = new ReservationRepository(clock);
+    private final ReservationService service = new ReservationService(reservations,
+            new ReservationEventRepository(), new DiningTableRepository(),
+            new SlotAvailability(reservations, Duration.ofHours(2)), clock);
 
     @Test
     void anUpdateKeepsTheStatusAndCreationTime() {
@@ -72,6 +78,38 @@ class ReservationServiceTest {
                 List<ReservationEventResponse> history = service.history(id);
                 assertThat(history.getLast().type()).isEqualTo(Type.CANCELLED);
                 assertThat(service.list(null)).noneMatch(r -> r.id().equals(id));
+            }
+        }
+    }
+
+    @Test
+    void dinersRacingForTheSameSlotGetExactlyOneReservation() throws Exception {
+        int diners = 4;
+        try (ExecutorService pool = Executors.newFixedThreadPool(diners)) {
+            for (int day = 0; day < 1_000; day++) {
+                ReserveTableRequest request = new ReserveTableRequest(LocalDate.of(2027, 1, 1).plusDays(day),
+                        LocalTime.of(19, 30), 2, "Yaa Boateng", "0209988776");
+                CyclicBarrier start = new CyclicBarrier(diners);
+                List<Future<Boolean>> attempts = new ArrayList<>();
+                for (int i = 0; i < diners; i++) {
+                    attempts.add(pool.submit(() -> {
+                        start.await();
+                        try {
+                            service.reserve(3L, request);
+                            return true;
+                        } catch (TableAlreadyBookedException taken) {
+                            return false;
+                        }
+                    }));
+                }
+                int reserved = 0;
+                for (Future<Boolean> attempt : attempts) {
+                    if (attempt.get()) {
+                        reserved++;
+                    }
+                }
+                assertThat(reserved).isEqualTo(1);
+                assertThat(service.list(request.date())).hasSize(1);
             }
         }
     }

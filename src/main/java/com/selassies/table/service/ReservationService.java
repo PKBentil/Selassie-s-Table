@@ -4,7 +4,11 @@ import com.selassies.table.dto.ReservationDetailsResponse;
 import com.selassies.table.dto.ReservationEventResponse;
 import com.selassies.table.dto.ReservationRequest;
 import com.selassies.table.dto.ReservationResponse;
+import com.selassies.table.dto.ReserveTableRequest;
+import com.selassies.table.exception.InvalidFieldException;
 import com.selassies.table.exception.NotFoundException;
+import com.selassies.table.exception.PartyTooLargeException;
+import com.selassies.table.model.DiningTable;
 import com.selassies.table.model.Reservation;
 import com.selassies.table.model.ReservationEvent;
 import com.selassies.table.model.ReservationEvent.Source;
@@ -17,6 +21,8 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 
 @Service
@@ -25,6 +31,7 @@ public class ReservationService {
     private final ReservationRepository reservations;
     private final ReservationEventRepository events;
     private final DiningTableRepository tables;
+    private final SlotAvailability slots;
     private final Clock clock;
 
     // Every write takes this lock, so checking, saving and recording the event happen as one step.
@@ -32,10 +39,11 @@ public class ReservationService {
     private final Object writeLock = new Object();
 
     public ReservationService(ReservationRepository reservations, ReservationEventRepository events,
-                              DiningTableRepository tables, Clock clock) {
+                              DiningTableRepository tables, SlotAvailability slots, Clock clock) {
         this.reservations = reservations;
         this.events = events;
         this.tables = tables;
+        this.slots = slots;
         this.clock = clock;
     }
 
@@ -49,11 +57,31 @@ public class ReservationService {
     // Unlike get, this still works after a reservation is cancelled.
     public List<ReservationEventResponse> history(Long id) {
         if (reservations.findById(id).isEmpty()) {
-            throw notFound(id);
+            throw NotFoundException.reservation(id);
         }
         return events.findByReservationId(id).stream().map(ReservationService::toResponse).toList();
     }
 
+    // Reserve-a-table: refuses a time in the past, a party the table cannot seat, and a taken slot.
+    public ReservationDetailsResponse reserve(Long tableId, ReserveTableRequest request) {
+        synchronized (writeLock) {
+            DiningTable table = tables.findById(tableId).orElseThrow(() -> NotFoundException.table(tableId));
+            requireFuture(request.date(), request.time());
+            if (request.partySize() > table.getSeats()) {
+                throw new PartyTooLargeException(tableId, table.getSeats(), request.partySize());
+            }
+            slots.requireFree(tableId, request.date().atTime(request.time()));
+
+            Instant now = clock.instant();
+            Reservation saved = reservations.save(Reservation.confirmed(tableId, request.date(),
+                    request.time(), request.partySize(), request.guestName(), request.phone(), now));
+            events.append(Type.CREATED, Source.RESERVE_API, now, saved);
+            return toDetails(saved);
+        }
+    }
+
+    // The original create. It still accepts a taken slot, because the booking app relies on its
+    // current behaviour; what it saves does count as taken for reserve.
     public ReservationResponse create(ReservationRequest request) {
         synchronized (writeLock) {
             requireTable(request.tableId());
@@ -87,16 +115,23 @@ public class ReservationService {
     }
 
     private Reservation findLive(Long id) {
-        return reservations.findById(id).filter(r -> !r.isCancelled()).orElseThrow(() -> notFound(id));
+        return reservations.findById(id).filter(r -> !r.isCancelled())
+                .orElseThrow(() -> NotFoundException.reservation(id));
     }
 
-    private static NotFoundException notFound(Long id) {
-        return new NotFoundException("Reservation " + id + " not found");
+    // Checked as one moment in the restaurant's time zone: today's date alone would let through a time
+    // that has already passed.
+    private void requireFuture(LocalDate date, LocalTime time) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (!date.atTime(time).isAfter(now)) {
+            throw new InvalidFieldException(date.isBefore(now.toLocalDate()) ? "date" : "time",
+                    "must be in the future");
+        }
     }
 
     private void requireTable(Long tableId) {
         if (!tables.existsById(tableId)) {
-            throw new NotFoundException("Table " + tableId + " not found");
+            throw NotFoundException.table(tableId);
         }
     }
 

@@ -2,6 +2,7 @@ package com.selassies.table.model;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 
 // Immutable. Every change returns a new object that carries over whatever did not change,
@@ -57,6 +58,8 @@ public class Reservation {
     }
 
     public boolean isCancelled() { return status == ReservationStatus.CANCELLED; }
+
+    public LocalDateTime startsAt() { return date.atTime(time); }
 
     public Long getId() { return id; }
     public Long getTableId() { return tableId; }

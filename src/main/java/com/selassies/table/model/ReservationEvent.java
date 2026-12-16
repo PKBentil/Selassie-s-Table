@@ -8,6 +8,7 @@ public record ReservationEvent(Long id, Type type, Source source, Instant occurr
 
     public enum Type { CREATED, UPDATED, CANCELLED }
 
-    // LEGACY_API covers the original /api/reservations routes; SEED the bookings loaded at startup.
-    public enum Source { LEGACY_API, SEED }
+    // RESERVE_API is the reserve-a-table route, LEGACY_API the original /api/reservations routes,
+    // and SEED the bookings loaded at startup.
+    public enum Source { RESERVE_API, LEGACY_API, SEED }
 }
