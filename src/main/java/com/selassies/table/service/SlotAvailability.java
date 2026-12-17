@@ -24,6 +24,8 @@ public class SlotAvailability {
         this.sittingLength = sittingLength;
     }
 
+    public boolean isFree(Long tableId, LocalDateTime start) { return findClash(tableId, start).isEmpty(); }
+
     public void requireFree(Long tableId, LocalDateTime start) {
         findClash(tableId, start).ifPresent(clash -> {
             throw new TableAlreadyBookedException(tableId, clash.startsAt(), clash.startsAt().plus(sittingLength));

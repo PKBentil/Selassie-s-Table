@@ -27,7 +27,9 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiError> invalid(MethodArgumentNotValidException ex) {
         Map<String, String> fields = new LinkedHashMap<>();
-        ex.getBindingResult().getFieldErrors().forEach(f -> fields.put(f.getField(), f.getDefaultMessage()));
+        ex.getBindingResult().getFieldErrors().forEach(f -> fields.put(f.getField(),
+                // The default message for a value that cannot be read exposes Java class names.
+                f.isBindingFailure() ? "has the wrong format" : f.getDefaultMessage()));
         return invalid(fields);
     }
 

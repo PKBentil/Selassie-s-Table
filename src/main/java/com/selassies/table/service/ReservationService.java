@@ -1,10 +1,12 @@
 package com.selassies.table.service;
 
+import com.selassies.table.dto.AvailabilityQuery;
 import com.selassies.table.dto.ReservationDetailsResponse;
 import com.selassies.table.dto.ReservationEventResponse;
 import com.selassies.table.dto.ReservationRequest;
 import com.selassies.table.dto.ReservationResponse;
 import com.selassies.table.dto.ReserveTableRequest;
+import com.selassies.table.dto.TableResponse;
 import com.selassies.table.exception.InvalidFieldException;
 import com.selassies.table.exception.NotFoundException;
 import com.selassies.table.exception.PartyTooLargeException;
@@ -23,6 +25,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -67,6 +70,19 @@ public class ReservationService {
         return events.findByReservationId(id).stream().map(ReservationService::toResponse).toList();
     }
 
+    // Tables that reserve would accept right now, smallest first so that large tables stay
+    // free for large parties. It holds nothing: another diner may book one before the caller does.
+    public List<TableResponse> availableTables(AvailabilityQuery query) {
+        requireFuture(query.date(), query.time());
+        LocalDateTime start = query.date().atTime(query.time());
+        return tables.findAll().stream()
+                .filter(table -> canSeat(table, query.partySize()))
+                .filter(table -> slots.isFree(table.getId(), start))
+                .sorted(Comparator.comparingInt(DiningTable::getSeats))
+                .map(TableService::toResponse)
+                .toList();
+    }
+
     // Reserve-a-table: refuses a time in the past, a party the table cannot seat, and a taken slot.
     // A repeat of a request that already succeeded gets the original answer and creates nothing.
     public ReserveResult reserve(Long tableId, String idempotencyKey, ReserveTableRequest request) {
@@ -83,7 +99,7 @@ public class ReservationService {
 
             DiningTable table = tables.findById(tableId).orElseThrow(() -> NotFoundException.table(tableId));
             requireFuture(request.date(), request.time());
-            if (request.partySize() > table.getSeats()) {
+            if (!canSeat(table, request.partySize())) {
                 throw new PartyTooLargeException(tableId, table.getSeats(), request.partySize());
             }
             slots.requireFree(tableId, request.date().atTime(request.time()));
@@ -145,6 +161,8 @@ public class ReservationService {
                     "must be in the future");
         }
     }
+
+    private static boolean canSeat(DiningTable table, int partySize) { return partySize <= table.getSeats(); }
 
     private void requireTable(Long tableId) {
         if (!tables.existsById(tableId)) {
