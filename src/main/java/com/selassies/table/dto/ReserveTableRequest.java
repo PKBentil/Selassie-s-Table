@@ -16,6 +16,6 @@ public record ReserveTableRequest(
         @NotNull LocalDate date,
         @NotNull LocalTime time,
         @NotNull @Min(1) @Max(20) Integer partySize,
-        @NotBlank @Size(max = 100) String guestName,
-        @NotNull @Pattern(regexp = "\\+?[0-9][0-9 ()-]{6,19}", message = "must be a valid phone number") String phone) {
+        @NotBlank @Size(min = 1, max = 100) String guestName,
+        @NotNull @Pattern(regexp = "^\\+?[0-9][0-9 ()-]{6,19}$", message = "must be a valid phone number") String phone) {
 }

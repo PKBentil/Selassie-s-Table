@@ -1,5 +1,6 @@
 package com.selassies.table.web;
 
+import com.selassies.table.controller.ReservationHistoryController;
 import com.selassies.table.controller.TableReservationController;
 import com.selassies.table.exception.ErrorCode;
 import org.springframework.http.HttpStatus;
@@ -14,7 +15,7 @@ import java.util.Map;
 
 // Gives field-level detail when a value cannot even be read, such as "date": "tomorrow".
 // Limited to the new routes so the original ones keep the error responses they have today.
-@RestControllerAdvice(assignableTypes = TableReservationController.class)
+@RestControllerAdvice(assignableTypes = {TableReservationController.class, ReservationHistoryController.class})
 public class UnreadableRequestHandler {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

@@ -90,6 +90,13 @@ class ReservationHistoryApiTest {
     }
 
     @Test
+    void namesAnIdThatCannotBeRead() throws Exception {
+        mockMvc.perform(get("/api/reservations/abc/history"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.id").value("has the wrong format"));
+    }
+
+    @Test
     void originalResponseBodyHasNoNewFields() throws Exception {
         mockMvc.perform(get("/api/reservations/1"))
                 .andExpect(jsonPath("$.keys()").value(containsInAnyOrder(
