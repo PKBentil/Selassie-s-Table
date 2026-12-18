@@ -35,7 +35,7 @@ public class TableService {
     }
 
     private DiningTable find(Long id) {
-        return tables.findById(id).orElseThrow(() -> new NotFoundException("Table " + id + " not found"));
+        return tables.findById(id).orElseThrow(() -> NotFoundException.table(id));
     }
 
     static TableResponse toResponse(DiningTable t) {
