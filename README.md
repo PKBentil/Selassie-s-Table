@@ -1,14 +1,18 @@
 # Selassie's Table: Reservations API
 
-Starter repository for the **Spring Web Fundamentals** applied lab. Read the lab
-brief alongside this repository; it explains the business, what you must deliver,
-and how your work is assessed.
+The layered Spring Boot API (Spring Boot 4.1, JDK 21) that Selassie's Table's booking app
+uses, extended for the **Spring Web Fundamentals** applied lab with a retry-safe
+**reserve-a-table** feature, reservation history and a table-availability search.
+It stores data in memory.
 
-## What this is
+## Read these
 
-The working, layered Spring Boot API (Spring Boot 4.1, JDK 21) that Selassie's Table's
-booking app uses today: controller, service and repository layers, request and response
-DTOs with validation, and a global error handler. It stores data in memory.
+| Document | What it covers |
+| --- | --- |
+| [docs/DESIGN-NOTE.md](docs/DESIGN-NOTE.md) | The API design: resources, URIs, verbs, status codes, and exactly what happens when the same request arrives twice |
+| [docs/DESIGN-RATIONALE.md](docs/DESIGN-RATIONALE.md) | Why this retry mechanism and these status codes, how the waitlist fits without a rewrite, and the improvement's business case |
+| [docs/TEST-NOTE.md](docs/TEST-NOTE.md) | What the tests prove, and what they don't |
+| [docs/openapi.yaml](docs/openapi.yaml) | The API contract, error shapes included. A test keeps it in step with the code. |
 
 ## Running it
 
@@ -16,12 +20,40 @@ Needs JDK 21 and Maven.
 
 ```bash
 mvn spring-boot:run      # starts the API on http://localhost:8080
-mvn test                 # runs the existing tests
+mvn test                 # runs all the tests
 ```
 
-The API description is at `http://localhost:8080/swagger-ui.html`.
+The interactive API description is at `http://localhost:8080/swagger-ui.html`.
 
-## The endpoints today
+After a deliberate change to the API, refresh the checked-in contract with:
+
+```bash
+mvn test -Dtest=OpenApiSpecTest -Dopenapi.update=true
+```
+
+## Reserving a table
+
+```bash
+curl -i -X POST http://localhost:8080/api/tables/3/reservations \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"date":"2027-01-15","time":"19:30","partySize":2,"guestName":"Yaa Boateng","phone":"0209988776"}'
+```
+
+Make one new UUID per booking attempt and send the **same** UUID on every retry of it.
+A retry gets the original `201` back with `Idempotent-Replayed: true` and creates nothing.
+
+## The endpoints
+
+**New**
+
+| Method | Path | What it does |
+| --- | --- | --- |
+| POST | `/api/tables/{tableId}/reservations` | Reserve a table. Needs an `Idempotency-Key` header (a UUID). 201, 400, 404, 409 or 422. |
+| GET | `/api/tables/availability?date=&time=&partySize=` | Tables free and big enough for that sitting, smallest first |
+| GET | `/api/reservations/{id}/history` | Every change to a reservation, including after it was cancelled |
+
+**Existing** (same paths, bodies and status codes as before)
 
 | Method | Path | What it does |
 | --- | --- | --- |
@@ -32,13 +64,6 @@ The API description is at `http://localhost:8080/swagger-ui.html`.
 | DELETE | `/api/tables/{id}` | Remove a table |
 | GET | `/api/reservations` | List reservations (optional `?date=YYYY-MM-DD`) |
 | GET | `/api/reservations/{id}` | Fetch one reservation |
-| POST | `/api/reservations` | Make a reservation |
+| POST | `/api/reservations` | Make a reservation. **Deprecated:** use `POST /api/tables/{tableId}/reservations`. Sunset 30 June 2027. |
 | PUT | `/api/reservations/{id}` | Change a reservation |
-| DELETE | `/api/reservations/{id}` | Cancel a reservation |
-
-The booking app depends on these endpoints, and the existing tests describe how they
-behave today. Both must still hold when you are done.
-
-## What to hand in
-
-See the lab brief. You will talk through your work in a live review.
+| DELETE | `/api/reservations/{id}` | Cancel a reservation. It is kept, marked cancelled, and stays in its history. |
