@@ -1,6 +1,6 @@
-# Design Check-In: Reserve-a-Table (rev. 2)
+# Design Check-In: Reserve-a-Table (rev. 3)
 
-*The design, written before any code. The feature: a diner picks a table, a date and time, and a party size, and the API books it once and only once. Revision 2 takes in the reviewer's feedback. Section 8 lists what changed.*
+*The design, written before any code. The feature: a diner picks a table, a date and time, and a party size, and the API books it once and only once. Revision 2 took in the reviewer's feedback (section 9). Revision 3 records the details the build settled (section 10). The reasons behind the main choices are in [DESIGN-RATIONALE.md](DESIGN-RATIONALE.md).*
 
 ## 1. Resource model
 
@@ -19,7 +19,7 @@
 
 | Verb + URI | Purpose | Success |
 |---|---|---|
-| `POST /api/tables/{tableId}/reservations` | **New.** Reserve a table. Requires the `Idempotency-Key` header. | **201**, `Location: /api/reservations/{id}` |
+| `POST /api/tables/{tableId}/reservations` | **New.** Reserve a table. Requires the `Idempotency-Key` header, a UUID. | **201**, `Location: /api/reservations/{id}` |
 | `GET /api/reservations/{id}/history` | **New.** Full event trail, including for cancelled bookings | **200** |
 | `GET /api/tables/availability?date=&time=&partySize=` | **New**, the improvement (section 7) | **200** |
 
@@ -84,7 +84,7 @@ The paths, request and response bodies and status codes stay **exactly** as they
   - Takes the same lock, so it can't race the new clash check.
   - Writes a `CREATED` event with `source = LEGACY_API`.
   - Does **not** refuse a clashing booking, because that would change its contract. The known cost is that the old route can still double-book until the app migrates.
-  - Is **deprecated**. Responses gain the headers `Deprecation`, `Sunset: Wed, 30 Jun 2027 23:59:59 GMT` and `Link: </api/tables/3/reservations>; rel="successor-version"` (filled in with the `tableId` from the request), and OpenAPI marks it `deprecated`.
+  - Is **deprecated**. Its 201 responses gain the headers `Deprecation`, `Sunset: Wed, 30 Jun 2027 23:59:59 GMT` and `Link: </api/tables/3/reservations>; rel="successor-version"` (filled in with the `tableId` from the request), and OpenAPI marks it `deprecated`.
   - Adding headers is additive, so current clients keep working.
 - **`PUT /api/reservations/{id}`**
   - Takes the same lock and writes an `UPDATED` event.
@@ -111,6 +111,7 @@ The paths, request and response bodies and status codes stay **exactly** as they
 - **What it does.** It returns the tables that are **free and big enough** for a date, time and party size. It applies the same `holdsSlot()` and capacity rules as booking.
 - **Why it matters to the business.** Today the app can only find out a table is taken by trying to book it and failing. A diner on a busy night can hit several 409s in a row, and that's the moment they give up and book elsewhere. Showing only bookable tables turns "try and fail" into "pick from what's free". Diners give up less often, the API gets fewer failed writes, and staff get a quick view of what's still free tonight.
 - **It's advisory.** Another diner can take the table between "available" and "book", so the booking can still return 409. The OpenAPI description says so.
+- **Smallest suitable table first.** The list is sorted by seats, so a party of two is offered a two-seater before a six-seater, and big tables stay free for big parties.
 - **Route clash.** `/api/tables/availability` shares a prefix with `/api/tables/{id}`. Spring prefers the literal path, and a test pins this down.
 
 ## 8. How I will prove it
@@ -136,3 +137,15 @@ The paths, request and response bodies and status codes stay **exactly** as they
 | 5 | The fingerprint includes `tableId` from the URI. |
 | 6 | The clash check counts only statuses where `holdsSlot()` is true, which is the waitlist extension point. |
 | 7 | The future-time check uses date and time together with an injected `Clock`. The availability endpoint is described as advisory and has a business case, a routing test is planned, the history/GET difference is explained, and the proof list is added. |
+
+## 10. Settled during the build
+
+| Point | What was decided |
+|---|---|
+| Key format | `Idempotency-Key` must be a full UUID (36 characters, with hyphens). Anything else is 400 `IDEMPOTENCY_KEY_REQUIRED`. |
+| Key lifetime | 24 h (`restaurant.idempotency-key-lifetime`), counted from the first success. |
+| Deprecation headers | Only on the legacy `POST`'s **201**. Error responses are unchanged. |
+| Unreadable input | A body, header or path value that can't be read (for example `"partySize": "four"` or `/history` with id `abc`) gives 400 with the field named, **on the new routes only**. The legacy routes keep Spring Boot's default error body, as before. |
+| Availability order | Smallest suitable table first (section 7). |
+| Contract file | The generated spec is checked in as `docs/openapi.yaml`, and a test fails if it drifts from the code. |
+

@@ -1,0 +1,733 @@
+openapi: 3.1.0
+info:
+  description: "Lists tables and manages reservations. To book, look up free tables\
+    \ with GET /api/tables/availability, then reserve one with POST /api/tables/{tableId}/reservations,\
+    \ which is safe to retry."
+  title: "Selassie's Table: Reservations API"
+  version: 1.1.0
+servers:
+- url: /
+paths:
+  /api/reservations:
+    get:
+      description: Cancelled reservations are left out.
+      operationId: listReservations
+      parameters:
+      - in: query
+        name: date
+        required: false
+        schema:
+          type: string
+          format: date
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ReservationResponse"
+          description: The reservations
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DefaultError"
+          description: The id or date cannot be read
+      summary: "List reservations, optionally for one date"
+      tags:
+      - Reservations
+    post:
+      deprecated: true
+      description: "Use POST /api/tables/{tableId}/reservations instead. This route\
+        \ is not safe to retry and does not check whether the table is already taken."
+      operationId: createReservation
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReservationRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservationResponse"
+          description: The new reservation
+          headers:
+            Deprecation:
+              description: "When this route was deprecated, as a Unix time (RFC 9745)"
+              schema:
+                type: string
+                example: '@1797465600'
+              style: simple
+            Link:
+              description: The route that replaces this one
+              schema:
+                type: string
+                example: </api/tables/3/reservations>; rel="successor-version"
+              style: simple
+            Location:
+              description: Where to find it
+              schema:
+                type: string
+                format: uri
+              style: simple
+            Sunset:
+              description: When this route may stop working (RFC 8594)
+              schema:
+                type: string
+                example: "Wed, 30 Jun 2027 23:59:59 GMT"
+              style: simple
+        "400":
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: "#/components/schemas/ApiError"
+                - $ref: "#/components/schemas/DefaultError"
+          description: "Invalid input. `ApiError` with `fields` when a value breaks\
+            \ a rule, `DefaultError` when the request cannot be read"
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: No such table or reservation. `code` is `TABLE_NOT_FOUND` or
+            `RESERVATION_NOT_FOUND`
+      summary: Make a reservation (deprecated)
+      tags:
+      - Reservations
+  /api/reservations/{id}:
+    delete:
+      description: "Frees the table. The reservation can no longer be fetched, but\
+        \ its history can."
+      operationId: cancelReservation
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "204":
+          description: Cancelled
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DefaultError"
+          description: The id or date cannot be read
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: No such table or reservation. `code` is `TABLE_NOT_FOUND` or
+            `RESERVATION_NOT_FOUND`
+      summary: Cancel a reservation
+      tags:
+      - Reservations
+    get:
+      operationId: getReservation
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservationResponse"
+          description: The reservation
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DefaultError"
+          description: The id or date cannot be read
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: No such table or reservation. `code` is `TABLE_NOT_FOUND` or
+            `RESERVATION_NOT_FOUND`
+      summary: Fetch one reservation
+      tags:
+      - Reservations
+    put:
+      operationId: updateReservation
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReservationRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservationResponse"
+          description: The changed reservation
+        "400":
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: "#/components/schemas/ApiError"
+                - $ref: "#/components/schemas/DefaultError"
+          description: "Invalid input. `ApiError` with `fields` when a value breaks\
+            \ a rule, `DefaultError` when the request cannot be read"
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: No such table or reservation. `code` is `TABLE_NOT_FOUND` or
+            `RESERVATION_NOT_FOUND`
+      summary: Change a reservation
+      tags:
+      - Reservations
+  /api/reservations/{id}/history:
+    get:
+      description: "Oldest first. Still works after a reservation is cancelled, when\
+        \ fetching the reservation itself returns 404."
+      operationId: getReservationHistory
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ReservationEventResponse"
+          description: The history
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Invalid input. `code` is `VALIDATION_FAILED` and `fields` says
+            what is wrong with each field
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: No such table or reservation. `code` is `TABLE_NOT_FOUND` or
+            `RESERVATION_NOT_FOUND`
+      summary: Everything that happened to a reservation
+      tags:
+      - Reservations
+  /api/tables:
+    get:
+      operationId: listTables
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TableResponse"
+          description: All tables
+      summary: List the tables
+      tags:
+      - Tables
+    post:
+      operationId: createTable
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TableRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TableResponse"
+          description: The new table
+          headers:
+            Location:
+              description: Where to find it
+              schema:
+                type: string
+                format: uri
+              style: simple
+        "400":
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: "#/components/schemas/ApiError"
+                - $ref: "#/components/schemas/DefaultError"
+          description: "Invalid input. `ApiError` with `fields` when a value breaks\
+            \ a rule, `DefaultError` when the request cannot be read"
+      summary: Add a table
+      tags:
+      - Tables
+  /api/tables/availability:
+    get:
+      description: "Smallest suitable table first; an empty list when nothing fits.\
+        \ This does not hold a table, so reserving one can still return 409 if another\
+        \ diner books it first."
+      operationId: findAvailableTables
+      parameters:
+      - in: query
+        name: date
+        required: true
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: time
+        required: true
+        schema:
+          type: string
+          format: time-local
+      - in: query
+        name: partySize
+        required: true
+        schema:
+          type: integer
+          format: int32
+          maximum: 20
+          minimum: 1
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TableResponse"
+          description: The available tables
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Invalid input. `code` is `VALIDATION_FAILED` and `fields` says
+            what is wrong with each field
+      summary: Tables that are free and big enough
+      tags:
+      - Tables
+  /api/tables/{id}:
+    delete:
+      operationId: deleteTable
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "204":
+          description: Removed
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DefaultError"
+          description: The id or date cannot be read
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: No such table or reservation. `code` is `TABLE_NOT_FOUND` or
+            `RESERVATION_NOT_FOUND`
+      summary: Remove a table
+      tags:
+      - Tables
+    get:
+      operationId: getTable
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TableResponse"
+          description: The table
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DefaultError"
+          description: The id or date cannot be read
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: No such table or reservation. `code` is `TABLE_NOT_FOUND` or
+            `RESERVATION_NOT_FOUND`
+      summary: Fetch one table
+      tags:
+      - Tables
+    put:
+      operationId: updateTable
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TableRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TableResponse"
+          description: The changed table
+        "400":
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: "#/components/schemas/ApiError"
+                - $ref: "#/components/schemas/DefaultError"
+          description: "Invalid input. `ApiError` with `fields` when a value breaks\
+            \ a rule, `DefaultError` when the request cannot be read"
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: No such table or reservation. `code` is `TABLE_NOT_FOUND` or
+            `RESERVATION_NOT_FOUND`
+      summary: Change a table
+      tags:
+      - Tables
+  /api/tables/{tableId}/reservations:
+    post:
+      description: "Safe to retry. Create a new UUID for each booking attempt, send\
+        \ it as `Idempotency-Key`, and send the same one again if you get no answer.\
+        \ A repeat of a request that succeeded gets the original 201 again, for 24\
+        \ hours, and creates nothing. Refusals are not remembered, so a retry checks\
+        \ again."
+      operationId: reserveTable
+      parameters:
+      - in: path
+        name: tableId
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - description: A UUID identifying this booking attempt
+        in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReserveTableRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservationDetailsResponse"
+          description: "Reserved, now or by an earlier copy of this request"
+          headers:
+            Idempotent-Replayed:
+              description: Present only when this repeats an earlier answer
+              schema:
+                type: string
+                enum:
+                - "true"
+              style: simple
+            Location:
+              description: Where to find it
+              schema:
+                type: string
+                format: uri
+              style: simple
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: "Invalid input, with `fields` saying what is wrong. `code`\
+            \ is `VALIDATION_FAILED`, or `IDEMPOTENCY_KEY_REQUIRED` when the key is\
+            \ missing or not a UUID"
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: No such table or reservation. `code` is `TABLE_NOT_FOUND` or
+            `RESERVATION_NOT_FOUND`
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: The table is taken for an overlapping sitting. `code` is `TABLE_ALREADY_BOOKED`
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: "`PARTY_TOO_LARGE` when the table has too few seats, or `IDEMPOTENCY_KEY_REUSED`\
+            \ when the key already belongs to a different request"
+      summary: Reserve a table
+      tags:
+      - Reservations
+components:
+  schemas:
+    ApiError:
+      type: object
+      properties:
+        code:
+          type: string
+          description: "A stable name for the problem, safe to branch on"
+          enum:
+          - VALIDATION_FAILED
+          - TABLE_NOT_FOUND
+          - RESERVATION_NOT_FOUND
+          - TABLE_ALREADY_BOOKED
+          - PARTY_TOO_LARGE
+          - IDEMPOTENCY_KEY_REQUIRED
+          - IDEMPOTENCY_KEY_REUSED
+        error:
+          type: string
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+          description: What is wrong with each field. Empty unless the status is 400
+        message:
+          type: string
+        status:
+          type: integer
+          format: int32
+        timestamp:
+          type: string
+          format: date-time
+    DefaultError:
+      type: object
+      description: "Returned by the original routes when a value cannot be read at\
+        \ all, such as a body that is not valid JSON"
+      properties:
+        error:
+          type: string
+        path:
+          type: string
+        status:
+          type: integer
+          format: int32
+        timestamp:
+          type: string
+          format: date-time
+    ReservationDetailsResponse:
+      type: object
+      properties:
+        createdAt:
+          type: string
+          format: date-time
+        date:
+          type: string
+          format: date
+        guestName:
+          type: string
+        id:
+          type: integer
+          format: int64
+        partySize:
+          type: integer
+          format: int32
+        phone:
+          type: string
+        status:
+          type: string
+          enum:
+          - CONFIRMED
+          - CANCELLED
+        tableId:
+          type: integer
+          format: int64
+        time:
+          type: string
+          format: time-local
+    ReservationEventResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        idempotencyKey:
+          type:
+          - string
+          - "null"
+          format: uuid
+          description: "The key sent with the request, if there was one"
+        occurredAt:
+          type: string
+          format: date-time
+        reservation:
+          $ref: "#/components/schemas/ReservationDetailsResponse"
+        source:
+          type: string
+          enum:
+          - RESERVE_API
+          - LEGACY_API
+          - SEED
+        type:
+          type: string
+          enum:
+          - CREATED
+          - UPDATED
+          - CANCELLED
+    ReservationRequest:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        guestName:
+          type: string
+          minLength: 1
+        partySize:
+          type: integer
+          format: int32
+          minimum: 1
+        phone:
+          type: string
+          minLength: 1
+        tableId:
+          type: integer
+          format: int64
+        time:
+          type: string
+          format: time-local
+      required:
+      - date
+      - guestName
+      - partySize
+      - phone
+      - tableId
+      - time
+    ReservationResponse:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        guestName:
+          type: string
+        id:
+          type: integer
+          format: int64
+        partySize:
+          type: integer
+          format: int32
+        phone:
+          type: string
+        tableId:
+          type: integer
+          format: int64
+        time:
+          type: string
+          format: time-local
+    ReserveTableRequest:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        guestName:
+          type: string
+          maxLength: 100
+          minLength: 1
+        partySize:
+          type: integer
+          format: int32
+          maximum: 20
+          minimum: 1
+        phone:
+          type: string
+          pattern: "^\\+?[0-9][0-9 ()-]{6,19}$"
+        time:
+          type: string
+          format: time-local
+      required:
+      - date
+      - guestName
+      - partySize
+      - phone
+      - time
+    TableRequest:
+      type: object
+      properties:
+        area:
+          type: string
+          minLength: 1
+        label:
+          type: string
+          minLength: 1
+        seats:
+          type: integer
+          format: int32
+          minimum: 1
+      required:
+      - area
+      - label
+      - seats
+    TableResponse:
+      type: object
+      properties:
+        area:
+          type: string
+        id:
+          type: integer
+          format: int64
+        label:
+          type: string
+        seats:
+          type: integer
+          format: int32
