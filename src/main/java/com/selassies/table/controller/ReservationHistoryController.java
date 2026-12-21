@@ -4,10 +4,10 @@ import com.selassies.table.dto.ReservationEventResponse;
 import com.selassies.table.openapi.InvalidInputResponse;
 import com.selassies.table.openapi.NotFoundResponse;
 import com.selassies.table.service.ReservationService;
+import com.selassies.table.web.ReportsUnreadableFields;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import com.selassies.table.web.ReportsUnreadableFields;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;

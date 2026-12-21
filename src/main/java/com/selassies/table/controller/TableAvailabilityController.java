@@ -4,12 +4,12 @@ import com.selassies.table.dto.AvailabilityQuery;
 import com.selassies.table.dto.TableResponse;
 import com.selassies.table.openapi.InvalidInputResponse;
 import com.selassies.table.service.ReservationService;
+import com.selassies.table.web.ReportsUnreadableFields;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springdoc.core.annotations.ParameterObject;
-import com.selassies.table.web.ReportsUnreadableFields;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;

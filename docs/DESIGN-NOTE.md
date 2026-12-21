@@ -151,6 +151,6 @@ The paths, request and response bodies and status codes stay **exactly** as they
 | Availability order | Smallest suitable table first (section 7). |
 | Contract file | The generated spec is checked in as `docs/openapi.yaml`, and a test fails if it drifts from the code. |
 | Key handling enforced | The key look-up, the booking and remembering the result are one `synchronized` method, `IdempotencyStore.runOnce`. A caller can no longer split them. The booking itself still takes the service's write lock inside it, always in that order. |
-| Canonical values | The guest name is stored trimmed and the phone without separators, so `024 400-0111` and `0244000111` are the same number in lists, history and the fingerprint. |
+| Canonical values | On the new route the guest name is stored trimmed and the phone without separators, so `024 400-0111` and `0244000111` are the same number in lists, history and the fingerprint. The legacy routes still store both exactly as sent. |
 | Unexpected errors | Anything no handler expected is logged with its stack trace and answered **500 `INTERNAL_ERROR`** in the `ApiError` shape, without the exception's message. Spring's own answers (404, 405, 415, the legacy 400) are unchanged. |
 | Seed data | Tables, bookings and their `SEED` events are loaded by one component, `SeedData`, before the server accepts requests. The repositories start empty. |

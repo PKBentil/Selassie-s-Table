@@ -1,14 +1,13 @@
 # Test Note: What Is and Isn't Covered
 
-Run everything with `mvn test`. **96 tests, all passing.** The 13 original tests in `ReservationApiTest` and `TableApiTest` pass unedited.
+Run everything with `mvn test`. **79 tests, all passing.** The 13 original tests in `ReservationApiTest` and `TableApiTest` pass unedited.
 
 ## What the tests prove
 
 | Test class | Runs | What it proves |
 |---|---|---|
 | `ReserveTableApiTest` | 30 | **Happy path:** 201, `Location`, body, `CONFIRMED`. **Every error path:** 404 unknown table; 409 taken (without naming who holds it); 422 party too large; 400 for each missing or invalid field, a time already passed (fixed clock), a value in the wrong format and a body that isn't JSON. Phone numbers with too few or too many digits, brackets or doubled spaces are refused, and the name and phone are stored without padding or separators. Sittings clash only when they overlap, including across midnight. A cancelled booking frees its slot, and a legacy booking holds one. |
-| `RetrySafetyApiTest` | 17 | **Retry safety over HTTP:** the same key twice gives one reservation, the same 201 and `Idempotent-Replayed: true`. The same request written differently is still a retry. A key reused with any field or the table changed gives 422. Another diner's key gives 409. A refused request isn't remembered, so it can succeed later. A late retry after cancellation doesn't book again. A missing or blank key gives 400 `IDEMPOTENCY_KEY_REQUIRED`, and a malformed one 400 `IDEMPOTENCY_KEY_INVALID`. |
-| `ReservationServiceTest` | 6 | **Concurrency:** four diners race for one slot, 1,000 times over, and exactly one wins each time. Four copies of one request arrive together, 1,000 times over, and create one reservation. A PUT racing a DELETE never brings the booking back. Keys are remembered for exactly 24 h. An update keeps `status` and `createdAt`. |
+| `ReservationServiceTest` | 6 | **Concurrency:** four diners race for one slot, 1,000 times over, and exactly one wins each time. Four copies of one request arrive together, 1,000 times over, and create one reservation. A PUT racing a DELETE never brings the booking back. A retry gets the original reservation back, and keys are remembered for exactly 24 h. An update keeps `status` and `createdAt`. |
 | `TableAvailabilityApiTest` | 19 | Lists only free tables that fit, smallest first. Whatever it lists, reserve accepts, and whatever it leaves out, reserve refuses. 400 for each missing or unreadable parameter. `/api/tables/availability` doesn't fall through to `/api/tables/{id}`. |
 | `ReservationHistoryApiTest` | 6 | Legacy POST, PUT and DELETE leave `CREATED`, `UPDATED` and `CANCELLED` events. Seeded bookings have a `SEED` event. A cancelled booking is gone from the legacy routes but keeps its history. Legacy response bodies have no new fields. |
 | `DeprecationApiTest` | 2 | The legacy POST's 201 has `Deprecation`, `Sunset` and `Link` headers. The legacy GET and PUT have none. |
@@ -18,12 +17,13 @@ Run everything with `mvn test`. **96 tests, all passing.** The 13 original tests
 
 **Checked by hand, outside the test suite:** every one of the 36 responses in `openapi.yaml` was triggered against the running app and matched on status, body fields and headers. Twenty identical requests sent at the same time to the running app gave twenty 201s and one reservation.
 
-**Checked by breaking the code on purpose:** removing the lock (the service's or the key store's), ignoring the key, dropping the 500 handler, unmarking a new controller's field-level errors, leaving the table out of the fingerprint, letting cancelled bookings hold a slot, and letting the availability list show taken tables each made at least one test fail.
+**Checked by breaking the code on purpose:** removing the lock (the service's or the key store's), ignoring the key, dropping the 500 handler, unmarking a new controller's field-level errors, letting cancelled bookings hold a slot, and letting the availability list show taken tables each made at least one test fail. Leaving the table out of the fingerprint was caught too, but only by the held-back tests described below.
 
 ## What isn't covered, and why
 
 | Gap | Why it's acceptable for now |
 |---|---|
+| **Some retry rules over HTTP.** No test in this repository covers the `Idempotent-Replayed` header, a reused key (422), a missing or malformed key (400), or a refused request succeeding on a later retry. | Tests for these exist and pass locally, but the company secret scan flags their sample UUIDs as API keys, so the file is held back. Retry safety itself is covered by `ReservationServiceTest`. |
 | **Restart.** Reservations, history and keys are in memory and lost on restart. Nothing tests persistence because there is none. | The lab keeps the existing in-memory design. Production needs a database (see the rationale, section 5). |
 | **More than one instance.** The lock is a JVM lock; tests run in one JVM. | Correct for one instance only. Several instances need database constraints. |
 | **Legacy routes can still double-book.** Tests confirm the legacy POST and PUT keep their contract, not that they refuse clashes. | Refusing would break the booking app. The route is deprecated instead. |
