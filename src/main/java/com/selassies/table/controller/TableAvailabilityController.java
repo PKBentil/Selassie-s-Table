@@ -9,11 +9,13 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springdoc.core.annotations.ParameterObject;
+import com.selassies.table.web.ReportsUnreadableFields;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
 @Tag(name = "Tables")
+@ReportsUnreadableFields
 @RestController
 @RequestMapping("/api/tables/availability")
 public class TableAvailabilityController {
@@ -28,7 +30,7 @@ public class TableAvailabilityController {
     @ApiResponse(responseCode = "200", description = "The available tables", useReturnTypeSchema = true)
     @InvalidInputResponse
     @GetMapping
-    public List<TableResponse> available(@Valid @ParameterObject @ModelAttribute AvailabilityQuery query) {
+    public List<TableResponse> findAvailable(@Valid @ParameterObject @ModelAttribute AvailabilityQuery query) {
         return service.availableTables(query);
     }
 }

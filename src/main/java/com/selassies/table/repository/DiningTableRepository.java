@@ -10,18 +10,12 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
+// Starts empty; the restaurant's tables are loaded by config.SeedData.
 @Repository
 public class DiningTableRepository {
 
     private final Map<Long, DiningTable> store = new ConcurrentHashMap<>();
     private final AtomicLong sequence = new AtomicLong();
-
-    public DiningTableRepository() {
-        save(new DiningTable(null, "T1", 2, "Window"));
-        save(new DiningTable(null, "T2", 4, "Main floor"));
-        save(new DiningTable(null, "T3", 4, "Main floor"));
-        save(new DiningTable(null, "T4", 6, "Terrace"));
-    }
 
     public List<DiningTable> findAll() {
         return store.values().stream().sorted(Comparator.comparing(DiningTable::getId)).toList();

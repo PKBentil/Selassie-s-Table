@@ -26,10 +26,10 @@ Neither is enough alone. With only the slot check, a retry of a booking that suc
 **The details, and why:**
 
 - **The header name and codes follow the IETF draft** *The Idempotency-Key HTTP Header Field*, used by Stripe and others. Client developers may already know it.
-- **A UUID is required** so that keys from different phones can't collide by accident. Anything else is refused with 400 rather than guessed at.
+- **A UUID is required** so that keys from different phones can't collide by accident. Anything else is refused with 400 rather than guessed at: `IDEMPOTENCY_KEY_REQUIRED` when it's missing, `IDEMPOTENCY_KEY_INVALID` when it isn't a UUID, so the app's developer can tell which bug they have.
 - **The fingerprint covers the table id and every body field.** The same key with a different request is a client bug, so it gets **422 `IDEMPOTENCY_KEY_REUSED`** instead of silently replaying a different booking.
 - **Only 201s are remembered.** A 409 or 422 depends on the state at that moment. If the clashing booking is cancelled, a retry should succeed rather than replay an out-of-date refusal.
-- **One lock around check-and-save.** Without it, two copies of the same request arriving together could both miss the key and both save. A test sends four copies at once, a thousand times over, and always gets one reservation.
+- **The key check and the save can't be separated.** Without a lock around both, two copies of the same request arriving together could both miss the key and both save. `IdempotencyStore.runOnce` does the look-up, the booking and remembering the result in one `synchronized` method, so no caller can forget the lock. A test sends four copies at once, a thousand times over, and always gets one reservation.
 - **Keys last 24 hours.** That is far longer than any realistic retry window, and the store doesn't grow forever. After that, the slot check still stops a duplicate.
 
 ## 2. The status codes
@@ -43,6 +43,7 @@ The rule we followed: **the code tells the client what to do next.**
 | **404** | The table doesn't exist | Pick another table. |
 | **409** | The table is taken for an overlapping sitting | Pick another time or table. The state may change later, which is what 409 is for. |
 | **422** | The request is well formed but can't be carried out: a party too big for the table, or a key reused with a different request | Change the request. Retrying it unchanged will never work. |
+| **500** | Something failed that nobody planned for. It is logged with its stack trace; the body says only that it was our fault. | Retry later with the same key. That is safe, because only a success is remembered. |
 
 Three choices worth defending:
 

@@ -493,8 +493,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
           description: "Invalid input, with `fields` saying what is wrong. `code`\
-            \ is `VALIDATION_FAILED`, or `IDEMPOTENCY_KEY_REQUIRED` when the key is\
-            \ missing or not a UUID"
+            \ is `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED` when the key is missing,\
+            \ or `IDEMPOTENCY_KEY_INVALID` when it is not a UUID"
         "404":
           content:
             application/json:
@@ -533,7 +533,9 @@ components:
           - TABLE_ALREADY_BOOKED
           - PARTY_TOO_LARGE
           - IDEMPOTENCY_KEY_REQUIRED
+          - IDEMPOTENCY_KEY_INVALID
           - IDEMPOTENCY_KEY_REUSED
+          - INTERNAL_ERROR
         error:
           type: string
         fields:
@@ -691,7 +693,8 @@ components:
           minimum: 1
         phone:
           type: string
-          pattern: "^\\+?[0-9][0-9 ()-]{6,19}$"
+          example: 024 400 0111
+          pattern: "^(?=(?:\\D*\\d){7,15}\\D*$)\\+?\\d+(?:[ -]?\\d+)*$"
         time:
           type: string
           format: time-local
