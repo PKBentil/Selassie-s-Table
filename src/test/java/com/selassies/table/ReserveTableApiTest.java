@@ -154,7 +154,9 @@ class ReserveTableApiTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"3,0,partySize", "3,21,partySize", "Yaa Boateng,' ',guestName", "0209988776,call me,phone"})
+    @CsvSource({"3,0,partySize", "3,21,partySize", "Yaa Boateng,' ',guestName", "0209988776,call me,phone",
+            "0209988776,020998,phone", "0209988776,+1234567890123456,phone", "0209988776,(020) 998 8776,phone",
+            "0209988776,020  998 8776,phone", "0209988776,'020 998 8776 ',phone"})
     void reportsAnInvalidField(String valid, String invalid, String field) throws Exception {
         String body = body("2026-12-24", "19:30", 3)
                 .replace("\"" + field + "\":" + valid, "\"" + field + "\":" + invalid)
@@ -163,6 +165,16 @@ class ReserveTableApiTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fields.length()").value(1))
                 .andExpect(jsonPath("$.fields." + field).exists());
+    }
+
+    // Stored in one canonical form, so the same number always looks the same in lists and history.
+    @Test
+    void storesThePhoneAndNameWithoutPadding() throws Exception {
+        send("3", body("2026-12-24", "19:30", 2).replace("\"0209988776\"", "\"+233 20-998 8776\"")
+                        .replace("\"Yaa Boateng\"", "\"  Yaa Boateng \""))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.phone").value("+233209988776"))
+                .andExpect(jsonPath("$.guestName").value("Yaa Boateng"));
     }
 
     @Test

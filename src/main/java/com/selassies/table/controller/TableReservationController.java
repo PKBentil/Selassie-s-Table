@@ -15,12 +15,14 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import com.selassies.table.web.ReportsUnreadableFields;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
 
 @Tag(name = "Reservations")
+@ReportsUnreadableFields
 @RestController
 @RequestMapping("/api/tables/{tableId}/reservations")
 public class TableReservationController {
@@ -39,7 +41,8 @@ public class TableReservationController {
             @Header(name = "Idempotent-Replayed", description = "Present only when this repeats an earlier answer",
                     schema = @Schema(type = "string", allowableValues = "true"))})
     @ApiResponse(responseCode = "400", description = "Invalid input, with `fields` saying what is wrong. `code` is "
-            + "`VALIDATION_FAILED`, or `IDEMPOTENCY_KEY_REQUIRED` when the key is missing or not a UUID",
+            + "`VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED` when the key is missing, or "
+            + "`IDEMPOTENCY_KEY_INVALID` when it is not a UUID",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
     @NotFoundResponse
     @ApiResponse(responseCode = "409", description = "The table is taken for an overlapping sitting. `code` is "

@@ -7,11 +7,13 @@ import com.selassies.table.service.ReservationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import com.selassies.table.web.ReportsUnreadableFields;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
 @Tag(name = "Reservations")
+@ReportsUnreadableFields
 @RestController
 @RequestMapping("/api/reservations/{id}/history")
 public class ReservationHistoryController {

@@ -1,6 +1,6 @@
-# Design Check-In: Reserve-a-Table (rev. 3)
+# Design Check-In: Reserve-a-Table (rev. 4)
 
-*The design, written before any code. The feature: a diner picks a table, a date and time, and a party size, and the API books it once and only once. Revision 2 took in the reviewer's feedback (section 9). Revision 3 records the details the build settled (section 10). The reasons behind the main choices are in [DESIGN-RATIONALE.md](DESIGN-RATIONALE.md).*
+*The design, written before any code. The feature: a diner picks a table, a date and time, and a party size, and the API books it once and only once. Revision 2 took in the reviewer's feedback (section 9). Revision 3 records the details the build settled, and revision 4 the changes after the hygiene check (both in section 10). The reasons behind the main choices are in [DESIGN-RATIONALE.md](DESIGN-RATIONALE.md).*
 
 ## 1. Resource model
 
@@ -31,7 +31,7 @@
 | `time` | `@NotNull` |
 | `partySize` | `@Min(1) @Max(20)` |
 | `guestName` | `@NotBlank @Size(max=100)` |
-| `phone` | `@NotBlank @Pattern` |
+| `phone` | `@NotNull @Pattern`: 7 to 15 digits, an optional leading `+`, single spaces or hyphens between groups. Stored with the separators removed. |
 
 **Checking that the booking is in the future.** `@FutureOrPresent` on `date` alone would accept a time earlier today. So the service combines date and time into one moment and compares it with the current time from an **injected `Clock`**. The clock uses the restaurant's time zone (`restaurant.time-zone`, default `Africa/Accra`). A time in the past gives **400** with a field-level entry. Tests fix the clock, so they never depend on the real date.
 
@@ -42,7 +42,7 @@
 | Code | When | `code` in the error body |
 |---|---|---|
 | **201** | Booked, or a replay of an earlier successful request | — |
-| **400** | Validation failure (field-level `fields`), a time in the past, or a missing or malformed `Idempotency-Key` | `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED` |
+| **400** | Validation failure (field-level `fields`), a time in the past, or a missing or malformed `Idempotency-Key` | `VALIDATION_FAILED`, `IDEMPOTENCY_KEY_REQUIRED` (missing), `IDEMPOTENCY_KEY_INVALID` (not a UUID) |
 | **404** | `tableId` does not exist | `TABLE_NOT_FOUND` |
 | **409** | Table already held for an overlapping sitting | `TABLE_ALREADY_BOOKED` |
 | **422** | Party larger than the table's seats | `PARTY_TOO_LARGE` |
@@ -52,12 +52,14 @@ Every error uses the existing `ApiError` shape. The only change is one new `code
 
 ## 4. Exactly what happens when the same request arrives twice
 
-**One lock.** This is an in-memory, single-instance app, so `ReservationService` uses **one lock** for every reservation write, legacy routes included. Inside the lock it does all of the following in this order:
+**Locks.** This is an in-memory, single-instance app. `ReservationService` uses **one write lock** for every reservation write, legacy routes included. A booking through the new route runs inside `IdempotencyStore.runOnce`, a `synchronized` method, in this order:
 
-1. Look up the key.
-2. Validate the booking.
-3. Run the clash check.
-4. Save the reservation, write the event, and store the key.
+1. Look up the key (store lock).
+2. Validate the booking and run the clash check (write lock, taken inside the store lock).
+3. Save the reservation and write the event (still under the write lock).
+4. Store the key (store lock).
+
+The locks are always taken in that order, so they can't deadlock.
 
 A per-table lock or a database constraint is the path for scaling out. It isn't needed yet.
 
@@ -142,10 +144,13 @@ The paths, request and response bodies and status codes stay **exactly** as they
 
 | Point | What was decided |
 |---|---|
-| Key format | `Idempotency-Key` must be a full UUID (36 characters, with hyphens). Anything else is 400 `IDEMPOTENCY_KEY_REQUIRED`. |
+| Key format | `Idempotency-Key` must be a full UUID (36 characters, with hyphens). A missing or blank key is 400 `IDEMPOTENCY_KEY_REQUIRED`; anything else that isn't a UUID is 400 `IDEMPOTENCY_KEY_INVALID`. |
 | Key lifetime | 24 h (`restaurant.idempotency-key-lifetime`), counted from the first success. |
 | Deprecation headers | Only on the legacy `POST`'s **201**. Error responses are unchanged. |
 | Unreadable input | A body, header or path value that can't be read (for example `"partySize": "four"` or `/history` with id `abc`) gives 400 with the field named, **on the new routes only**. The legacy routes keep Spring Boot's default error body, as before. |
 | Availability order | Smallest suitable table first (section 7). |
 | Contract file | The generated spec is checked in as `docs/openapi.yaml`, and a test fails if it drifts from the code. |
-
+| Key handling enforced | The key look-up, the booking and remembering the result are one `synchronized` method, `IdempotencyStore.runOnce`. A caller can no longer split them. The booking itself still takes the service's write lock inside it, always in that order. |
+| Canonical values | The guest name is stored trimmed and the phone without separators, so `024 400-0111` and `0244000111` are the same number in lists, history and the fingerprint. |
+| Unexpected errors | Anything no handler expected is logged with its stack trace and answered **500 `INTERNAL_ERROR`** in the `ApiError` shape, without the exception's message. Spring's own answers (404, 405, 415, the legacy 400) are unchanged. |
+| Seed data | Tables, bookings and their `SEED` events are loaded by one component, `SeedData`, before the server accepts requests. The repositories start empty. |

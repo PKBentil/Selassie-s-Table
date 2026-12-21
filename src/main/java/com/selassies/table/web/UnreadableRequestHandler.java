@@ -1,8 +1,8 @@
 package com.selassies.table.web;
 
-import com.selassies.table.controller.ReservationHistoryController;
-import com.selassies.table.controller.TableReservationController;
 import com.selassies.table.exception.ErrorCode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -14,9 +14,12 @@ import tools.jackson.core.JacksonException;
 import java.util.Map;
 
 // Gives field-level detail when a value cannot even be read, such as "date": "tomorrow".
-// Limited to the new routes so the original ones keep the error responses they have today.
-@RestControllerAdvice(assignableTypes = {TableReservationController.class, ReservationHistoryController.class})
+// Applies only to controllers marked @ReportsUnreadableFields, so the original routes keep the error
+// responses they have today.
+@RestControllerAdvice(annotations = ReportsUnreadableFields.class)
 public class UnreadableRequestHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(UnreadableRequestHandler.class);
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiError> unreadableBody(HttpMessageNotReadableException ex) {
@@ -26,6 +29,8 @@ public class UnreadableRequestHandler {
                 return badRequest("Invalid request", Map.of(field, "has the wrong format"));
             }
         }
+        // The client only learns that the body is unreadable; the parser's reason is kept for diagnosis.
+        log.debug("Unreadable request body", ex);
         return badRequest("Request body is missing or is not valid JSON", Map.of());
     }
 

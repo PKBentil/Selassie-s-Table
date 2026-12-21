@@ -10,12 +10,13 @@ import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
-// Recognises a request that has already succeeded. Callers must hold their write lock from
-// findEarlier through to remember, so that two copies of a request cannot both look new.
+// Makes a request take effect at most once per key. The look-up, the work and remembering the
+// result happen inside one synchronized method, so no caller can split them and let two copies
+// of a request both look new.
 @Component
 public class IdempotencyStore {
 
@@ -34,25 +35,34 @@ public class IdempotencyStore {
         this.clock = clock;
     }
 
+    // replayed is true when the work had already been done under this key and was not run again.
+    public record Outcome(Reservation reservation, boolean replayed) { }
+
     public static UUID parseKey(String header) {
-        if (header == null || !UUID_FORMAT.matcher(header).matches()) {
-            throw new InvalidIdempotencyKeyException();
+        if (header == null || header.isBlank()) {
+            throw InvalidIdempotencyKeyException.missing();
+        }
+        if (!UUID_FORMAT.matcher(header).matches()) {
+            throw InvalidIdempotencyKeyException.malformed();
         }
         return UUID.fromString(header);
     }
 
-    // What this request created earlier, or empty if it is new.
-    public Optional<Reservation> findEarlier(UUID key, String fingerprint) {
+    // Returns what this key produced earlier, or runs firstAttempt and remembers its result.
+    // Only a success is remembered: if firstAttempt throws, a retry runs it again from scratch.
+    // Keys older than the lifetime are forgotten here, on purpose: after that a retry counts as a
+    // new request, and the caller's own checks (the slot check for bookings) still apply.
+    public synchronized Outcome runOnce(UUID key, String fingerprint, Supplier<Reservation> firstAttempt) {
         records.deleteStoredUpTo(clock.instant().minus(keyLifetime));
-        Optional<IdempotencyRecord> earlier = records.findByKey(key);
-        if (earlier.isPresent() && !earlier.get().fingerprint().equals(fingerprint)) {
-            throw new IdempotencyKeyReusedException();
+        IdempotencyRecord earlier = records.findByKey(key).orElse(null);
+        if (earlier != null) {
+            if (!earlier.fingerprint().equals(fingerprint)) {
+                throw new IdempotencyKeyReusedException();
+            }
+            return new Outcome(earlier.reservation(), true);
         }
-        return earlier.map(IdempotencyRecord::reservation);
-    }
-
-    // Call only once the request has succeeded. Failures are not remembered, so a retry checks again.
-    public void remember(UUID key, String fingerprint, Reservation created) {
+        Reservation created = firstAttempt.get();
         records.save(new IdempotencyRecord(key, fingerprint, created, clock.instant()));
+        return new Outcome(created, false);
     }
 }

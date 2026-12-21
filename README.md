@@ -25,11 +25,9 @@ mvn test                 # runs all the tests
 
 The interactive API description is at `http://localhost:8080/swagger-ui.html`.
 
-After a deliberate change to the API, refresh the checked-in contract with:
-
-```bash
-mvn test -Dtest=OpenApiSpecTest -Dopenapi.update=true
-```
+`OpenApiSpecTest` fails if the API no longer matches `docs/openapi.yaml`, and saves what the API
+now publishes to `target/openapi.yaml`. After a deliberate change to the API, review that file and
+copy it over `docs/openapi.yaml`.
 
 ## Reserving a table
 
