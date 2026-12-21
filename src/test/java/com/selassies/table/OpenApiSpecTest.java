@@ -14,13 +14,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// Keeps docs/openapi.yaml the same as what the running API publishes.
-// After changing the API on purpose: mvn test "-Dtest=OpenApiSpecTest" "-Dopenapi.update=true"
+// Keeps docs/openapi.yaml the same as what the running API publishes. The test only reads the
+// committed file. When they differ it saves what the API now publishes to target/openapi.yaml;
+// after a deliberate API change, review that file and copy it over docs/openapi.yaml.
 @SpringBootTest
 @AutoConfigureMockMvc
 class OpenApiSpecTest {
 
     private static final Path COMMITTED = Path.of("docs", "openapi.yaml");
+    private static final Path GENERATED = Path.of("target", "openapi.yaml");
 
     @Autowired
     private MockMvc mockMvc;
@@ -30,12 +32,14 @@ class OpenApiSpecTest {
         String published = mockMvc.perform(get("/v3/api-docs.yaml"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
-        if (Boolean.getBoolean("openapi.update")) {
-            Files.writeString(COMMITTED, published);
-        }
         // Git may check the file out with Windows line endings.
-        assertThat(Files.readString(COMMITTED).replace("\r\n", "\n"))
-                .as("docs/openapi.yaml is out of date; see the comment on this test")
+        String committed = Files.readString(COMMITTED).replace("\r\n", "\n");
+        if (!committed.equals(published)) {
+            Files.createDirectories(GENERATED.getParent());
+            Files.writeString(GENERATED, published);
+        }
+        assertThat(committed)
+                .as("docs/openapi.yaml is out of date. If the API change is deliberate, copy %s over it", GENERATED)
                 .isEqualTo(published);
     }
 }

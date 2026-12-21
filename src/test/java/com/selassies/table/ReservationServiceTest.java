@@ -1,5 +1,6 @@
 package com.selassies.table;
 
+import com.selassies.table.config.SeedData;
 import com.selassies.table.dto.ReservationEventResponse;
 import com.selassies.table.dto.ReservationRequest;
 import com.selassies.table.dto.ReserveTableRequest;
@@ -15,6 +16,7 @@ import com.selassies.table.service.IdempotencyStore;
 import com.selassies.table.service.ReservationService;
 import com.selassies.table.service.ReserveResult;
 import com.selassies.table.service.SlotAvailability;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -40,11 +42,17 @@ class ReservationServiceTest {
     private static final Instant START = Instant.parse("2026-12-01T10:00:00Z");
 
     private final TestClock clock = new TestClock(START);
-    private final ReservationRepository reservations = new ReservationRepository(clock);
-    private final ReservationService service = new ReservationService(reservations,
-            new ReservationEventRepository(), new DiningTableRepository(),
+    private final ReservationRepository reservations = new ReservationRepository();
+    private final ReservationEventRepository events = new ReservationEventRepository();
+    private final DiningTableRepository tables = new DiningTableRepository();
+    private final ReservationService service = new ReservationService(reservations, events, tables,
             new SlotAvailability(reservations, Duration.ofHours(2)),
             new IdempotencyStore(new IdempotencyRepository(), Duration.ofHours(24), clock), clock);
+
+    @BeforeEach
+    void loadTheRestaurant() {
+        new SeedData(tables, reservations, events, clock).load();
+    }
 
     @Test
     void anUpdateKeepsTheStatusAndCreationTime() {

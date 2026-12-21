@@ -27,7 +27,6 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -42,6 +41,8 @@ public class ReservationService {
 
     // Every write takes this lock, so checking, saving and recording the event happen as one step.
     // Enough for a single in-memory instance; several instances would need a database to do this.
+    // Lock order: a booking holds the IdempotencyStore's lock and then this one. Nothing takes them
+    // the other way round, so they cannot deadlock.
     private final Object writeLock = new Object();
 
     public ReservationService(ReservationRepository reservations, ReservationEventRepository events,
@@ -87,16 +88,14 @@ public class ReservationService {
     // A repeat of a request that already succeeded gets the original answer and creates nothing.
     public ReserveResult reserve(Long tableId, String idempotencyKey, ReserveTableRequest request) {
         UUID key = IdempotencyStore.parseKey(idempotencyKey);
-        String fingerprint = RequestFingerprint.of("reserve", tableId, request.date(), request.time(),
-                request.partySize(), request.guestName().strip(), request.phone());
+        String fingerprint = RequestFingerprint.ofReservation(tableId, request);
+        // The key is checked first, so a retry is never refused because of the booking it made itself.
+        IdempotencyStore.Outcome outcome = idempotency.runOnce(key, fingerprint, () -> book(tableId, key, request));
+        return new ReserveResult(toDetails(outcome.reservation()), outcome.replayed());
+    }
 
+    private Reservation book(Long tableId, UUID key, ReserveTableRequest request) {
         synchronized (writeLock) {
-            // First, so that a retry is never refused because of the booking it made itself.
-            Optional<Reservation> earlier = idempotency.findEarlier(key, fingerprint);
-            if (earlier.isPresent()) {
-                return new ReserveResult(toDetails(earlier.get()), true);
-            }
-
             DiningTable table = tables.findById(tableId).orElseThrow(() -> NotFoundException.table(tableId));
             requireFuture(request.date(), request.time());
             if (!canSeat(table, request.partySize())) {
@@ -105,11 +104,10 @@ public class ReservationService {
             slots.requireFree(tableId, request.date().atTime(request.time()));
 
             Instant now = clock.instant();
-            Reservation saved = reservations.save(Reservation.confirmed(tableId, request.date(),
-                    request.time(), request.partySize(), request.guestName(), request.phone(), now));
+            Reservation saved = reservations.save(Reservation.confirmed(tableId, request.date(), request.time(),
+                    request.partySize(), request.guestName().strip(), request.normalisedPhone(), now));
             events.append(Type.CREATED, Source.RESERVE_API, now, key, saved);
-            idempotency.remember(key, fingerprint, saved);
-            return new ReserveResult(toDetails(saved), false);
+            return saved;
         }
     }
 

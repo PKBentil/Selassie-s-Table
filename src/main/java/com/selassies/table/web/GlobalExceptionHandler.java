@@ -50,8 +50,9 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(InvalidIdempotencyKeyException.class)
     public ResponseEntity<ApiError> invalidKey(InvalidIdempotencyKeyException ex) {
-        return ApiError.response(HttpStatus.BAD_REQUEST, ErrorCode.IDEMPOTENCY_KEY_REQUIRED, ex.getMessage(),
-                Map.of("Idempotency-Key", "must be a UUID"));
+        String problem = ex.getCode() == ErrorCode.IDEMPOTENCY_KEY_REQUIRED ? "is required" : "must be a UUID";
+        return ApiError.response(HttpStatus.BAD_REQUEST, ex.getCode(), ex.getMessage(),
+                Map.of("Idempotency-Key", problem));
     }
 
     @ExceptionHandler(IdempotencyKeyReusedException.class)
